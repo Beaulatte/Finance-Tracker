@@ -102,7 +102,8 @@ const ci0=()=>{const d=new Date();return d.getFullYear()*12+d.getMonth()};
 const mi=(s)=>{const [y,mo]=(s||mk(1)).split('-');return +y*12+(+mo-1)};
 const mname=(t)=>new Date(Math.floor(t/12),t%12,1).toLocaleString('en',{month:'short',year:'numeric'});
 const endIdx=(i)=>mi(i.start)+i.left-1;
-const due=(c,o)=>{const t=ci0()+o;return sum(c.inst,i=>i.left>0&&mi(i.start)<=t&&t<=endIdx(i)?i.monthly:0)+(o==0?sum(c.otc,x=>x.paid?0:x.amt):0)};
+const otcIdx=(c)=>{const a=c.inst.filter(i=>i.left>0).map(i=>mi(i.start));return Math.max(ci0(),a.length?Math.min(...a):ci0())};
+const due=(c,o)=>{const t=ci0()+o;return sum(c.inst,i=>i.left>0&&mi(i.start)<=t&&t<=endIdx(i)?i.monthly:0)+(t==otcIdx(c)?sum(c.otc,x=>x.paid?0:x.amt):0)};
 const SEL='font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px';
 
 const catOpts=(v)=>{const l=!v||D.cats.includes(v)?D.cats:[...D.cats,v];return '<option value="">Category</option>'+l.map(c=>`<option ${c==v?'selected':''}>${e(c)}</option>`).join('')};
@@ -115,7 +116,7 @@ function dash(){
  let last=-1,li='';D.cards.forEach(c=>c.inst.forEach(i=>{if(i.left>0&&endIdx(i)>last){last=endIdx(i);li=i.name+' · '+c.name}}));
  const months=[0,1,2,3,4,5].map(k=>({l:mname(ci0()+k),t:T(k)}));
  const n=last<0?1:Math.min(60,Math.max(1,last-ci0()+1));let rem=debt;
- const rows=[...Array(n).keys()].map(k=>{const tot=T(k),otc=k==0?sum(D.cards,c=>sum(c.otc,o=>o.paid?0:o.amt)):0;rem-=tot;return `<tr><td>${mname(ci0()+k)}</td><td>${m(tot-otc)}</td><td>${otc?m(otc):'—'}</td><td><b>${m(tot)}</b></td><td>${m(Math.max(0,rem))}</td></tr>`}).join('');
+ const rows=[...Array(n).keys()].map(k=>{const tot=T(k),otc=sum(D.cards,c=>otcIdx(c)==ci0()+k?sum(c.otc,o=>o.paid?0:o.amt):0);rem-=tot;return `<tr><td>${mname(ci0()+k)}</td><td>${m(tot-otc)}</td><td>${otc?m(otc):'—'}</td><td><b>${m(tot)}</b></td><td>${m(Math.max(0,rem))}</td></tr>`}).join('');
  const d0=T(0),d1=T(1);
  return `<div class="g">
  <div class="k"><small>Spendable cash &amp; savings</small><b class="ok">${m(spend)}</b></div>
@@ -142,7 +143,7 @@ function cards(){
  <h2>Installments</h2><div class="sc"><table style="min-width:780px"><tr><th>Item</th><th>Monthly</th><th>Months left</th><th>Next payment</th><th>Last payment</th><th>Unpaid</th><th></th></tr>
  ${c.inst.map((i,ii)=>{const P=`cards.${ci}.inst.${ii}`,dn=i.left<=0;return `<tr style="${dn?'opacity:.55':''}"><td>${inp(P+'.name',i.name)}</td><td>${inp(P+'.monthly',i.monthly,1)}</td><td>${inp(P+'.left',i.left,1)}</td><td>${inp(P+'.start',i.start).replace('<input','<input type="month"')}</td><td>${dn?'✓ Done':mname(endIdx(i))}</td><td>${m(i.monthly*i.left)}</td><td style="white-space:nowrap">${dn?'':`<button class="b" title="Mark this month paid" onclick="act(()=>{const i=D.cards[${ci}].inst[${ii}];i.left--;i.start=fi(mi(i.start)+1);D.pays.push({date:today(),kind:'paid',card:D.cards[${ci}].name,item:i.name,amt:i.monthly})})">Paid ✓</button> `}<button class="b x" onclick="act(()=>D.cards[${ci}].inst.splice(${ii},1))">✕</button></td></tr>`}).join('')}</table></div>
  <div class="r qf"><input id="in${ci}" placeholder="New item (e.g. iPhone)" style="flex:2;min-width:130px"><input id="ia${ci}" type="number" step="0.01" placeholder="Amount" style="width:100px"><select id="it${ci}" style="${SEL}"><option value="m">per month</option><option value="t">total price</option></select><input id="im${ci}" type="number" placeholder="Months" style="width:80px"><input id="is${ci}" type="month" value="${mk(1)}" style="width:150px" title="First payment month"><button class="b p" onclick="addInst(${ci})">+ Add installment</button></div>
- <h2 style="margin-top:14px">Over-the-counter charges</h2><div class="sc"><table><tr><th>Description</th><th>Amount</th><th>Paid</th><th></th></tr>
+ <h2 style="margin-top:14px">Over-the-counter charges <span class="mu" style="font-weight:400;font-size:13px">· due ${mname(otcIdx(c))}, same month as the next installment</span></h2><div class="sc"><table><tr><th>Description</th><th>Amount</th><th>Paid</th><th></th></tr>
  ${c.otc.map((o,oi)=>`<tr><td>${inp(`cards.${ci}.otc.${oi}.desc`,o.desc)}</td><td>${inp(`cards.${ci}.otc.${oi}.amt`,o.amt,1)}</td><td><input type="checkbox" data-p="cards.${ci}.otc.${oi}.paid" ${o.paid?'checked':''}></td><td><button class="b x" onclick="act(()=>D.cards[${ci}].otc.splice(${oi},1))">✕</button></td></tr>`).join('')}</table></div>
  <div class="r qf"><input id="od${ci}" placeholder="OTC description" style="flex:2;min-width:130px"><input id="oa${ci}" type="number" step="0.01" placeholder="Amount" style="width:110px"><button class="b p" onclick="addOtc(${ci})">+ Add OTC</button>
  <button class="b" onclick="act(()=>{const c=D.cards[${ci}];c.inst=c.inst.filter(i=>i.left>0);c.otc=c.otc.filter(o=>!o.paid)})">Clear finished &amp; paid items</button></div></div>`}).join('')+
