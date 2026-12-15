@@ -107,11 +107,14 @@ const due=(c,o)=>{const t=ci0()+o;return sum(c.inst,i=>i.left>0&&mi(i.start)<=t&
 const SEL='font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px';
 
 const catOpts=(v)=>{const l=!v||D.cats.includes(v)?D.cats:[...D.cats,v];return '<option value="">Category</option>'+l.map(c=>`<option ${c==v?'selected':''}>${e(c)}</option>`).join('')};
+const payOpts=()=>{const L=D.lastPay&&D.lastPay!='x'?D.lastPay:'a'+Math.max(0,D.accts.findIndex(a=>/^cash$/i.test(a.name))),sel=(v)=>L==v?'selected':'';return `<optgroup label="Paid from account (deducts balance)">${D.accts.map((a,i)=>`<option value="a${i}" ${sel('a'+i)}>${e(a.name)}</option>`).join('')}</optgroup><optgroup label="Charged to credit card">${D.cards.map((c,i)=>`<option value="c${i}" ${sel('c'+i)}>${e(c.name)}</option>`).join('')}</optgroup>`};
+const quickForm=()=>`<div class="c"><h2>Quick add expense</h2><div class="r qf" style="margin-top:0"><input id="ca" type="number" step="0.01" placeholder="Amount" style="width:110px"><input id="cs" placeholder="What for?" style="flex:2;min-width:120px"><select id="cc" style="${SEL};flex:1;min-width:110px">${catOpts(D.lastCat)}</select><select id="cw" style="${SEL};flex:1;min-width:140px" onchange="document.getElementById('cm').style.display=this.value[0]=='c'?'':'none'">${payOpts()}</select><input id="cm" type="number" placeholder="Months (installment)" style="width:150px;display:${(D.lastPay||'')[0]=='c'?'':'none'}"><input id="cd" type="date" value="${today()}" style="width:150px"><button class="b p" onclick="addCash()">Add</button></div><p class="mu" style="margin:6px 0 0;font-size:13px">Pick an account to deduct from its balance, or a card to add a charge. On a card, fill Months to make it an installment (the amount is the total price).</p></div>`;
 function dash(){
  const spend=sum(D.accts.filter(a=>!a.lock),a=>a.bal),lock=sum(D.accts.filter(a=>a.lock),a=>a.bal);
  const debt=sum(D.cards,cardDebt),lim=sum(D.cards,c=>+c.limit),av=lim-debt;
  const ym=today().slice(0,7),cats={};let cm=0;
  D.cash.filter(x=>x.date.startsWith(ym)).forEach(x=>{cm+=x.amt;cats[x.cat||'Other']=(cats[x.cat||'Other']||0)+x.amt});
+ D.pays.filter(x=>x.kind=='buy'&&x.date.startsWith(ym)).forEach(x=>cats[x.cat||'Other']=(cats[x.cat||'Other']||0)+x.amt);
  const T=(o)=>sum(D.cards,c=>due(c,o));
  let last=-1,li='';D.cards.forEach(c=>c.inst.forEach(i=>{if(i.left>0&&endIdx(i)>last){last=endIdx(i);li=i.name+' · '+c.name}}));
  const months=[0,1,2,3,4,5].map(k=>({l:mname(ci0()+k),t:T(k)}));
@@ -127,13 +130,13 @@ function dash(){
  <div class="k"><small>Last payment due</small><b>${last<0?'None 🎉':mname(last)}</b><small>${e(li)}</small></div>
  <div class="k"><small>Cash spent this month</small><b>${m(cm)}</b></div>
  <div class="k"><small>Est. savings interest / month</small><b class="ok">${m(sum(D.accts,a=>a.bal*(+a.rate||0)/1200))}</b></div></div>
- <div class="c"><h2>Quick add cash expense</h2><div class="r qf" style="margin-top:0"><input id="ca" type="number" step="0.01" placeholder="Amount" style="width:110px"><input id="cs" placeholder="What for?" style="flex:2;min-width:120px"><select id="cc" style="${SEL};flex:1;min-width:110px">${catOpts(D.lastCat)}</select><input id="cd" type="hidden" value="${today()}"><button class="b p" onclick="addCash()">Add</button></div></div>
+ ${quickForm()}
  <div class="c"><h2>Cash flow</h2><p style="margin:0">Due this month: <b>${m(d0)}</b> · Due next month: <b>${m(d1)}</b> · Spendable now: <b>${m(spend)}</b> · After paying both: <b class="${spend-d0-d1<0?'bad':'ok'}">${m(spend-d0-d1)}</b></p></div>
  <div class="c"><h2>Due dates (amount due this month)</h2>${D.cards.filter(nextDue).sort((a,b)=>nextDue(a)-nextDue(b)).map(c=>{const d=nextDue(c),k=dueIn(d);return `<div style="display:flex;justify-content:space-between"><span>${e(c.name)} · ${dFmt(d)} <span class="${k<=5?'bad':'mu'}">(${k==0?'today':'in '+k+'d'})</span></span><b>${m(due(c,0))}</b></div>`}).join('')||'<p class="mu">Set a due day on each card in the Credit Cards tab.</p>'}</div>
  <div class="c"><h2>Card payments, next 6 months</h2>${(()=>{const mx=Math.max(...months.map(x=>x.t),1);return `<div class="col">${months.map(x=>`<div><i style="height:${Math.max(2,x.t/mx*100)}px"></i>${x.l.replace(' 20',' ')}<br><b style="color:var(--tx)">${Math.round(x.t).toLocaleString()}</b></div>`).join('')}</div>`})()}</div>
  <div class="c"><h2>Month by month until debt-free</h2><div class="sc" style="max-height:340px;overflow-y:auto"><table><tr><th>Month</th><th>Installments</th><th>OTC</th><th>Total due</th><th>Debt left after</th></tr>${rows}</table></div><p class="mu" style="margin-bottom:0">${last<0?'No installments left. Your card payments are done.':`After ${mname(last)} your installment payments drop to ₱0.00 a month.`} Finished installments disappear from your debt and from the months after their last payment.</p></div>
  <div class="c"><h2>Debt per card</h2>${D.cards.map(c=>{const d=cardDebt(c),u=c.limit?Math.min(100,d/c.limit*100):0;return `<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between"><span>${e(c.name)}</span><span><b class="bad">${m(d)}</b> <span class="mu">of ${m(c.limit)} (${u.toFixed(0)}% used)</span></span></div><div class="bar"><i style="width:${u}%"></i></div></div>`}).join('')||'<p class="mu">No cards yet.</p>'}</div>
- <div class="c"><h2>Cash spending this month by category</h2>${Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="display:flex;justify-content:space-between"><span>${e(k)}</span><b>${m(v)}</b></div>`).join(''):'<p class="mu">Nothing logged yet this month.</p>'}</div>`}
+ <div class="c"><h2>Spending this month by category (cash + card charges)</h2>${Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="display:flex;justify-content:space-between"><span>${e(k)}</span><b>${m(v)}</b></div>`).join(''):'<p class="mu">Nothing logged yet this month.</p>'}</div>`}
 
 function cards(){
  return D.cards.map((c,ci)=>{const d=cardDebt(c);return `<div class="c">
@@ -163,15 +166,23 @@ function chk(){return `<div class="c"><h2>Monthly payment checklist</h2><p class
 function cash(){
  const ym=today().slice(0,7),cats=[...new Set(['Food','Transport','Groceries','Bills','Shopping','Health',...D.cash.map(x=>x.cat).filter(Boolean)])];
  const rows=D.cash.map((x,i)=>({x,i})).sort((a,b)=>b.x.date.localeCompare(a.x.date));
- return `<div class="c"><h2>Add cash expense</h2><div class="r qf" style="margin-top:0">
- <input id="ca" type="number" step="0.01" placeholder="Amount" style="width:120px"><input id="cs" placeholder="What for?" style="flex:2;min-width:140px"><select id="cc" style="${SEL};flex:1;min-width:120px">${catOpts(D.lastCat)}</select><input id="cd" type="date" value="${today()}" style="width:150px">
- <button class="b p" onclick="addCash()">Add</button></div></div>
+ return `${quickForm()}
  <div class="c"><h2>Expenses · this month ${m(sum(D.cash.filter(x=>x.date.startsWith(ym)),x=>x.amt))}</h2>
- ${rows.length?`<div class="sc"><table><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th><th></th></tr>${rows.map(({x,i})=>`<tr><td>${inp(`cash.${i}.date`,x.date).replace('<input','<input type="date"')}</td><td>${inp(`cash.${i}.desc`,x.desc)}</td><td><select data-p="cash.${i}.cat" style="${SEL};width:100%">${catOpts(x.cat)}</select></td><td>${inp(`cash.${i}.amt`,x.amt,1)}</td><td><button class="b x" onclick="act(()=>D.cash.splice(${i},1))">✕</button></td></tr>`).join('')}</table></div>`:'<p class="mu">No cash expenses yet.</p>'}</div>
+ ${rows.length?`<div class="sc"><table><tr><th>Date</th><th>Description</th><th>Category</th><th>Paid from</th><th>Amount</th><th></th></tr>${rows.map(({x,i})=>`<tr><td>${inp(`cash.${i}.date`,x.date).replace('<input','<input type="date"')}</td><td>${inp(`cash.${i}.desc`,x.desc)}</td><td><select data-p="cash.${i}.cat" style="${SEL};width:100%">${catOpts(x.cat)}</select></td><td>${e(x.acct||'—')}</td><td>${inp(`cash.${i}.amt`,x.amt,1)}</td><td><button class="b x" title="Delete (refunds the account)" onclick="act(()=>{const x=D.cash[${i}],A=D.accts.find(a=>a.name==x.acct);if(A)A.bal=Math.round((A.bal+x.amt)*100)/100;D.cash.splice(${i},1)})">✕</button></td></tr>`).join('')}</table></div>`:'<p class="mu">No cash expenses yet.</p>'}</div>
  <div class="c"><h2>Categories</h2><p class="mu" style="margin-top:0">Rename or remove categories. Renaming also updates your past expenses.</p>${D.cats.map((c,i)=>`<div class="r" style="margin-top:6px"><input value="${e(c)}" onchange="renCat(${i},this.value)" style="flex:1"><button class="b x" onclick="act(()=>D.cats.splice(${i},1))">✕</button></div>`).join('')}<div class="r qf"><input id="nc" placeholder="New category" style="flex:1"><button class="b p" onclick="addCat()">+ Add category</button></div></div>`}
 function renCat(i,v){v=v.trim();const o=D.cats[i];if(!v||v===o)return render();act(()=>{D.cash.forEach(x=>{if(x.cat==o)x.cat=v});if(D.lastCat==o)D.lastCat=v;D.cats[i]=v})}
 function addCat(){const v=$('#nc').value.trim();if(!v||D.cats.includes(v)){$('#nc').focus();return}act(()=>D.cats.push(v));$('#nc').focus()}
-function addCash(){const a=+$('#ca').value;if(!a){$('#ca').focus();return}D.lastCat=$('#cc').value;act(()=>D.cash.push({date:$('#cd').value||today(),desc:$('#cs').value,cat:$('#cc').value,amt:a}));$('#ca').focus()}
+function addCash(){const a=+$('#ca').value;if(!a){$('#ca').focus();return}
+ const w=$('#cw').value,date=$('#cd').value||today(),desc=$('#cs').value.trim(),cat=$('#cc').value,mo=Math.round(+$('#cm').value)||1;
+ D.lastCat=cat;D.lastPay=w;
+ act(()=>{
+  if(w[0]=='c'){const c=D.cards[+w.slice(1)];
+   if(mo>1)c.inst.push({name:desc||'Purchase',monthly:Math.round(a/mo*100)/100,left:mo,start:fi(Math.max(otcIdx(c),ci0()+1))});
+   else c.otc.push({desc:desc||'Card charge',amt:a,paid:false});
+   D.pays.push({date,kind:'buy',card:c.name,item:desc||'Card charge',amt:a,cat});
+  }else{const A=w[0]=='a'?D.accts[+w.slice(1)]:null;if(A)A.bal=Math.round((A.bal-a)*100)/100;
+   D.cash.push({date,desc,cat,amt:a,acct:A?A.name:''})}});
+ $('#ca').focus()}
 window.addCash=addCash;
 
 function acc(){
@@ -199,10 +210,10 @@ function summ(){
  const nav=day?`<div class="r" style="margin:0 0 12px"><button class="b" onclick="sDay=addDay(sDay,-1);render()">◀</button><input type="date" value="${sDay}" onchange="sDay=this.value||sDay;render()" style="width:160px"><button class="b" onclick="sDay=addDay(sDay,1);render()">▶</button><button class="b" onclick="sDay=today();render()">Today</button></div>`
   :yr?`<div class="r" style="margin:0 0 12px"><button class="b" onclick="sYr=String(+sYr-1);render()">◀</button><input type="number" value="${sYr}" onchange="sYr=String(Math.round(this.value)||sYr);render()" style="width:100px"><button class="b" onclick="sYr=String(+sYr+1);render()">▶</button><button class="b" onclick="sYr=today().slice(0,4);render()">This year</button></div>`:`<div class="r" style="margin:0 0 12px"><button class="b" onclick="sMon=fi(mi(sMon)-1);render()">◀</button><input type="month" value="${sMon}" onchange="sMon=this.value||sMon;render()" style="width:160px"><button class="b" onclick="sMon=fi(mi(sMon)+1);render()">▶</button><button class="b" onclick="sMon=today().slice(0,7);render()">This month</button></div>`;
  let h=bar+nav+`<h2>${day?dTitle(sDay):yr?sYr:mname(mi(sMon))}</h2><div class="g">${kp('Total paid out',m(ts(G.cash)+ts(G.pays)))}${kp('Cash spent',m(ts(G.cash)))}${kp('Card payments made',m(ts(G.pays)))}${kp('New card charges',m(ts(G.buys)),'bad')}${kp('Transfers moved',m(ts(G.xf))+(G.xf.length?' · '+G.xf.length:''))}</div>`;
- const cats={};G.cash.forEach(x=>cats[x.cat||'Other']=(cats[x.cat||'Other']||0)+x.amt);
- const catBox=Object.keys(cats).length?`<div class="c"><h2>Cash by category</h2>${Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="display:flex;justify-content:space-between"><span>${e(k)}</span><b>${m(v)}</b></div>`).join('')}</div>`:'';
+ const cats={};[...G.cash,...G.buys].forEach(x=>cats[x.cat||'Other']=(cats[x.cat||'Other']||0)+x.amt);
+ const catBox=Object.keys(cats).length?`<div class="c"><h2>Spending by category (cash + card charges)</h2>${Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div style="display:flex;justify-content:space-between"><span>${e(k)}</span><b>${m(v)}</b></div>`).join('')}</div>`:'';
  if(day){
-  const R=[...G.cash.map(x=>['💵 Cash',e(x.desc||'Expense')+(x.cat?` <span class="mu">· ${e(x.cat)}</span>`:''),x.amt]),...G.pays.map(x=>['💳 Card payment',e(x.item)+` <span class="mu">· ${e(x.card)}</span>`,x.amt]),...G.buys.map(x=>['🛍 New card charge',e(x.item)+` <span class="mu">· ${e(x.card)}</span>`,x.amt]),...G.xf.map(x=>['🔁 Transfer',e(x.from)+' → '+e(x.to),x.amt])];
+  const R=[...G.cash.map(x=>['💵 Cash',e(x.desc||'Expense')+(x.cat?` <span class="mu">· ${e(x.cat)}</span>`:'')+(x.acct?` <span class="mu">· from ${e(x.acct)}</span>`:''),x.amt]),...G.pays.map(x=>['💳 Card payment',e(x.item)+` <span class="mu">· ${e(x.card)}</span>`,x.amt]),...G.buys.map(x=>['🛍 New card charge',e(x.item)+` <span class="mu">· ${e(x.card)}</span>`,x.amt]),...G.xf.map(x=>['🔁 Transfer',e(x.from)+' → '+e(x.to),x.amt])];
   h+=catBox+`<div class="c"><h2>Transactions</h2>${R.length?`<div class="sc"><table><tr><th>Type</th><th>Details</th><th>Amount</th></tr>${R.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td><b>${m(r[2])}</b></td></tr>`).join('')}</table></div>`:'<p class="mu">No transactions on this day.</p>'}</div>`;
  }else if(yr){
   const prev=ts(gather(String(+sYr-1)).cash),cur=ts(G.cash),dl=cur-prev,els=sYr==String(new Date().getFullYear())?new Date().getMonth()+1:12;
