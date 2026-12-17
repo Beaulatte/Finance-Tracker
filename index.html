@@ -67,7 +67,7 @@ const seed=()=>({cards:[],accts:[{name:'Cash',bal:0,note:'',lock:false},{name:'G
 let D;try{D=JSON.parse(localStorage.getItem(KEY))||seed()}catch(e){D=seed()}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
 const mk=(o)=>{const d=new Date(new Date().getFullYear(),new Date().getMonth()+o,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
-const mig=()=>{D.paid=D.paid||{};D.xfers=D.xfers||[];D.pays=D.pays||[];D.income=D.income||[];D.srcs=D.srcs||['Salary','Reimbursement','Bonus','Gift','Freelance','Other'];D.cats=D.cats||['Food','Transport','Groceries','Bills','Shopping','Health','Other'];D.cash.forEach(x=>{if(x.cat&&!D.cats.includes(x.cat))D.cats.push(x.cat)});D.cards.forEach((c,i)=>{c.id=c.id||'c'+Date.now().toString(36)+i;if(c.due==null)c.due=0;c.inst.forEach(x=>{if(!x.start)x.start=mk(1)})});D.accts.forEach(a=>{if(a.rate==null)a.rate=({Maribank:3.75,Maya:10,Ownbank:3.8})[a.name]||0})};mig();save();
+const mig=()=>{D.paid=D.paid||{};D.xfers=D.xfers||[];D.pays=D.pays||[];D.led=D.led||[];D.income=D.income||[];D.srcs=D.srcs||['Salary','Reimbursement','Bonus','Gift','Freelance','Other'];D.cats=D.cats||['Food','Transport','Groceries','Bills','Shopping','Health','Other'];D.cash.forEach(x=>{if(x.cat&&!D.cats.includes(x.cat))D.cats.push(x.cat)});D.cards.forEach((c,i)=>{c.id=c.id||'c'+Date.now().toString(36)+i;if(c.due==null)c.due=0;c.inst.forEach(x=>{if(!x.start)x.start=mk(1)})});D.accts.forEach(a=>{if(a.rate==null)a.rate=({Maribank:3.75,Maya:10,Ownbank:3.8})[a.name]||0})};mig();save();
 let tab=(()=>{try{return localStorage.getItem('fin-tab')||'dash'}catch(e){return 'dash'}})();
 function go(k){tab=k;try{localStorage.setItem('fin-tab',k)}catch(e){}render();scrollTo(0,0)}window.go=go;
 const TABS={dash:'📊|Home',cards:'💳|Cards',chk:'✅|Checklist',cash:'💵|Money',sm:'🧾|Summary',acc:'🏦|Savings',bk:'💾|Backup'};
@@ -88,6 +88,7 @@ const mLabel=(d)=>d.toLocaleString('en',{month:'short',year:'2-digit'});
 const inp=(p,v,n)=>`<input ${n?'type="number" step="0.01" class="n"':''} data-p="${p}" ${n?'data-n=1':''} value="${e(v)}">`;
 function setp(p,v){const k=p.split('.');let o=D;for(let i=0;i<k.length-1;i++)o=o[k[i]];o[k[k.length-1]]=v}
 document.addEventListener('change',ev=>{const t=ev.target;if(!t.dataset.p)return;
+ const pb=t.dataset.p.match(/^accts\.(\d+)\.(bal|name)$/);if(pb){const A=D.accts[+pb[1]];if(pb[2]=='bal'){const nv=+t.value||0;if(nv!==A.bal)D.led.push({date:today(),acct:A.name,d:Math.round((nv-A.bal)*100)/100,why:'Manual adjustment',bal:nv})}else if(t.value&&t.value!==A.name){const o=A.name,n=t.value;D.led.forEach(x=>{if(x.acct==o)x.acct=n});D.cash.forEach(x=>{if(x.acct==o)x.acct=n});D.income.forEach(x=>{if(x.acct==o)x.acct=n});D.xfers.forEach(x=>{if(x.from==o)x.from=n;if(x.to==o)x.to=n})}}
  const mm=t.dataset.p.match(/^cards\.(\d+)\.otc\.(\d+)\.paid$/);if(mm){const c=D.cards[+mm[1]],o=c.otc[+mm[2]];if(t.checked)D.pays.push({date:today(),kind:'paid',card:c.name,item:o.desc,amt:o.amt});else{const k=D.pays.map(x=>x.kind=='paid'&&x.card==c.name&&x.item==o.desc&&x.amt==o.amt).lastIndexOf(true);if(k>=0)D.pays.splice(k,1)}}
  setp(t.dataset.p,t.type==='checkbox'?t.checked:t.dataset.n?(+t.value||0):t.value);save();render()});
 let prev=null,tmr;
@@ -106,6 +107,14 @@ const otcIdx=(c)=>{const a=c.inst.filter(i=>i.left>0).map(i=>mi(i.start));return
 const due=(c,o)=>{const t=ci0()+o;return sum(c.inst,i=>i.left>0&&mi(i.start)<=t&&t<=endIdx(i)?i.monthly:0)+(t==otcIdx(c)?sum(c.otc,x=>x.paid?0:x.amt):0)};
 const SEL='font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px';
 
+let hist=-1;
+function adj(A,d,why,date){A.bal=Math.round((A.bal+d)*100)/100;D.led.push({date:date||today(),acct:A.name,d,why,bal:A.bal})}
+const balCard=()=>{const mx=Math.max(...D.accts.map(a=>a.bal),1),ym=today().slice(0,7),spend=sum(D.accts.filter(a=>!a.lock),a=>a.bal),lock=sum(D.accts.filter(a=>a.lock),a=>a.bal);
+ const rows=D.accts.map((a,i)=>{const L=D.led.filter(x=>x.acct==a.name&&x.date.startsWith(ym)),inn=sum(L.filter(x=>x.d>0),x=>x.d),out=-sum(L.filter(x=>x.d<0),x=>x.d);
+  return `<div style="padding:8px 0;border-top:1px solid var(--bd);cursor:pointer" onclick="hist=${i};go('acc')"><div style="display:flex;justify-content:space-between;gap:8px"><span>${a.lock?'🔒 ':''}${e(a.name)}</span><b>${m(a.bal)}</b></div><div class="bar" style="margin:4px 0"><i style="width:${Math.max(0,a.bal)/mx*100}%"></i></div><small class="mu">This month: <span class="ok">+${m(inn)}</span> · <span class="bad">−${m(out)}</span></small></div>`}).join('');
+ return `<div class="c"><h2>My money · ${m(spend+lock)}</h2><p class="mu" style="margin:0 0 6px">Spendable <b class="ok">${m(spend)}</b> · Locked <b>${m(lock)}</b>. Tap an account to see its history.</p>${rows}</div>`};
+const histCard=()=>{const A=D.accts[hist],L=D.led.filter(x=>!A||x.acct==A.name).slice(-40).reverse();
+ return `<div class="c"><h2>Balance history</h2><div class="r" style="margin-top:0"><select style="${SEL}" onchange="hist=+this.value;render()"><option value="-1">All accounts</option>${D.accts.map((a,i)=>`<option value="${i}" ${i==hist?'selected':''}>${e(a.name)}</option>`).join('')}</select></div>${L.length?`<div class="sc"><table><tr><th>Date</th><th>Account</th><th>What</th><th>Change</th><th>Balance after</th></tr>${L.map(x=>`<tr><td>${x.date}</td><td>${e(x.acct)}</td><td>${e(x.why)}</td><td><b class="${x.d>0?'ok':'bad'}">${x.d>0?'+':'−'}${m(Math.abs(x.d))}</b></td><td>${m(x.bal)}</td></tr>`).join('')}</table></div>`:'<p class="mu">No changes recorded yet. From now on every expense, income, transfer and manual edit shows up here.</p>'}</div>`};
 const catOpts=(v)=>{const l=!v||D.cats.includes(v)?D.cats:[...D.cats,v];return '<option value="">Category</option>'+l.map(c=>`<option ${c==v?'selected':''}>${e(c)}</option>`).join('')};
 const payOpts=()=>{const L=D.lastPay&&D.lastPay!='x'?D.lastPay:'a'+Math.max(0,D.accts.findIndex(a=>/^cash$/i.test(a.name))),sel=(v)=>L==v?'selected':'';return `<optgroup label="Paid from account (deducts balance)">${D.accts.map((a,i)=>`<option value="a${i}" ${sel('a'+i)}>${e(a.name)}</option>`).join('')}</optgroup><optgroup label="Charged to credit card">${D.cards.map((c,i)=>`<option value="c${i}" ${sel('c'+i)}>${e(c.name)}</option>`).join('')}</optgroup>`};
 let qMode='out';
@@ -124,7 +133,7 @@ function dash(){
  const n=last<0?1:Math.min(60,Math.max(1,last-ci0()+1));let rem=debt;
  const rows=[...Array(n).keys()].map(k=>{const tot=T(k),otc=sum(D.cards,c=>otcIdx(c)==ci0()+k?sum(c.otc,o=>o.paid?0:o.amt):0);rem-=tot;return `<tr><td>${mname(ci0()+k)}</td><td>${m(tot-otc)}</td><td>${otc?m(otc):'—'}</td><td><b>${m(tot)}</b></td><td>${m(Math.max(0,rem))}</td></tr>`}).join('');
  const d0=T(0),d1=T(1);
- return `<div class="g">
+ return `${balCard()}<div class="g">
  <div class="k"><small>Spendable cash &amp; savings</small><b class="ok">${m(spend)}</b></div>
  <div class="k"><small>Locked (emergency funds)</small><b>${m(lock)}</b></div>
  <div class="k"><small>Total card debt</small><b class="bad">${m(debt)}</b></div>
@@ -172,8 +181,8 @@ function cash(){
  const rows=D.cash.map((x,i)=>({x,i})).sort((a,b)=>b.x.date.localeCompare(a.x.date));
  return `${quickForm()}
  <div class="c"><h2>Expenses · this month ${m(sum(D.cash.filter(x=>x.date.startsWith(ym)),x=>x.amt))}</h2>
- ${rows.length?`<div class="sc"><table><tr><th>Date</th><th>Description</th><th>Category</th><th>Paid from</th><th>Amount</th><th></th></tr>${rows.map(({x,i})=>`<tr><td>${inp(`cash.${i}.date`,x.date).replace('<input','<input type="date"')}</td><td>${inp(`cash.${i}.desc`,x.desc)}</td><td><select data-p="cash.${i}.cat" style="${SEL};width:100%">${catOpts(x.cat)}</select></td><td>${e(x.acct||'—')}</td><td>${inp(`cash.${i}.amt`,x.amt,1)}</td><td><button class="b x" title="Delete (refunds the account)" onclick="act(()=>{const x=D.cash[${i}],A=D.accts.find(a=>a.name==x.acct);if(A)A.bal=Math.round((A.bal+x.amt)*100)/100;D.cash.splice(${i},1)})">✕</button></td></tr>`).join('')}</table></div>`:'<p class="mu">No cash expenses yet.</p>'}</div>
- <div class="c"><h2>Income · this month ${m(sum(D.income.filter(x=>x.date.startsWith(ym)),x=>x.amt))}</h2>${D.income.length?`<div class="sc"><table><tr><th>Date</th><th>Source</th><th>Note</th><th>Received in</th><th>Amount</th><th></th></tr>${D.income.map((x,i)=>({x,i})).sort((a,b)=>b.x.date.localeCompare(a.x.date)).map(({x,i})=>`<tr><td>${x.date}</td><td>${e(x.src)}</td><td>${e(x.desc)}</td><td>${e(x.acct)}</td><td><b class="ok">${m(x.amt)}</b></td><td><button class="b x" title="Delete (takes it back out of the account)" onclick="act(()=>{const x=D.income[${i}],A=D.accts.find(a=>a.name==x.acct);if(A)A.bal=Math.round((A.bal-x.amt)*100)/100;D.income.splice(${i},1)})">✕</button></td></tr>`).join('')}</table></div>`:'<p class="mu">No income yet. Switch the quick add to “+ Income”.</p>'}</div>
+ ${rows.length?`<div class="sc"><table><tr><th>Date</th><th>Description</th><th>Category</th><th>Paid from</th><th>Amount</th><th></th></tr>${rows.map(({x,i})=>`<tr><td>${inp(`cash.${i}.date`,x.date).replace('<input','<input type="date"')}</td><td>${inp(`cash.${i}.desc`,x.desc)}</td><td><select data-p="cash.${i}.cat" style="${SEL};width:100%">${catOpts(x.cat)}</select></td><td>${e(x.acct||'—')}</td><td>${inp(`cash.${i}.amt`,x.amt,1)}</td><td><button class="b x" title="Delete (refunds the account)" onclick="act(()=>{const x=D.cash[${i}],A=D.accts.find(a=>a.name==x.acct);if(A)adj(A,x.amt,'Refund: deleted expense');D.cash.splice(${i},1)})">✕</button></td></tr>`).join('')}</table></div>`:'<p class="mu">No cash expenses yet.</p>'}</div>
+ <div class="c"><h2>Income · this month ${m(sum(D.income.filter(x=>x.date.startsWith(ym)),x=>x.amt))}</h2>${D.income.length?`<div class="sc"><table><tr><th>Date</th><th>Source</th><th>Note</th><th>Received in</th><th>Amount</th><th></th></tr>${D.income.map((x,i)=>({x,i})).sort((a,b)=>b.x.date.localeCompare(a.x.date)).map(({x,i})=>`<tr><td>${x.date}</td><td>${e(x.src)}</td><td>${e(x.desc)}</td><td>${e(x.acct)}</td><td><b class="ok">${m(x.amt)}</b></td><td><button class="b x" title="Delete (takes it back out of the account)" onclick="act(()=>{const x=D.income[${i}],A=D.accts.find(a=>a.name==x.acct);if(A)adj(A,-x.amt,'Removed income: '+x.src);D.income.splice(${i},1)})">✕</button></td></tr>`).join('')}</table></div>`:'<p class="mu">No income yet. Switch the quick add to “+ Income”.</p>'}</div>
  <div class="c"><h2>Categories</h2><p class="mu" style="margin-top:0">Rename or remove categories. Renaming also updates your past expenses.</p>${D.cats.map((c,i)=>`<div class="r" style="margin-top:6px"><input value="${e(c)}" onchange="renCat(${i},this.value)" style="flex:1"><button class="b x" onclick="act(()=>D.cats.splice(${i},1))">✕</button></div>`).join('')}<div class="r qf"><input id="nc" placeholder="New category" style="flex:1"><button class="b p" onclick="addCat()">+ Add category</button></div>
  <h2 style="margin-top:18px">Income sources</h2>${D.srcs.map((c,i)=>`<div class="r" style="margin-top:6px"><input value="${e(c)}" onchange="renSrc(${i},this.value)" style="flex:1"><button class="b x" onclick="act(()=>D.srcs.splice(${i},1))">✕</button></div>`).join('')}<div class="r qf"><input id="ns2" placeholder="New income source" style="flex:1"><button class="b p" onclick="addSrc()">+ Add source</button></div></div>`}
 function renCat(i,v){v=v.trim();const o=D.cats[i];if(!v||v===o)return render();act(()=>{D.cash.forEach(x=>{if(x.cat==o)x.cat=v});if(D.lastCat==o)D.lastCat=v;D.cats[i]=v})}
@@ -186,13 +195,13 @@ function addCash(){const a=+$('#ca').value;if(!a){$('#ca').focus();return}
    if(mo>1)c.inst.push({name:desc||'Purchase',monthly:Math.round(a/mo*100)/100,left:mo,start:fi(Math.max(otcIdx(c),ci0()+1))});
    else c.otc.push({desc:desc||'Card charge',amt:a,paid:false});
    D.pays.push({date,kind:'buy',card:c.name,item:desc||'Card charge',amt:a,cat});
-  }else{const A=w[0]=='a'?D.accts[+w.slice(1)]:null;if(A)A.bal=Math.round((A.bal-a)*100)/100;
+  }else{const A=w[0]=='a'?D.accts[+w.slice(1)]:null;if(A)adj(A,-a,'Expense: '+(desc||cat||'Spending'),date);
    D.cash.push({date,desc,cat,amt:a,acct:A?A.name:''})}});
  $('#ca').focus()}
 window.addCash=addCash;
 function addIn(){const a=+$('#na').value;if(!(a>0)){$('#na').focus();return}
  const w=+$('#nw').value,A=D.accts[w],src=$('#ns').value;if(!A)return;D.lastSrc=src;D.lastIn=w;
- act(()=>{A.bal=Math.round((A.bal+a)*100)/100;D.income.push({date:$('#nd').value||today(),desc:$('#nn').value.trim(),src,amt:a,acct:A.name})});$('#na').focus()}
+ const dt=$('#nd').value||today(),nt=$('#nn').value.trim();act(()=>{adj(A,a,'Income: '+src+(nt?' · '+nt:''),dt);D.income.push({date:dt,desc:nt,src,amt:a,acct:A.name})});$('#na').focus()}
 function renSrc(i,v){v=v.trim();const o=D.srcs[i];if(!v||v===o)return render();act(()=>{D.income.forEach(x=>{if(x.src==o)x.src=v});if(D.lastSrc==o)D.lastSrc=v;D.srcs[i]=v})}
 function addSrc(){const v=$('#ns2').value.trim();if(!v||D.srcs.includes(v)){$('#ns2').focus();return}act(()=>D.srcs.push(v));$('#ns2').focus()}
 
@@ -200,13 +209,13 @@ function acc(){
  const t=sum(D.accts,a=>a.bal),o=(s)=>D.accts.map((a,i)=>`<option value="${i}" ${i==s?'selected':''}>${e(a.name)}</option>`).join('');
  return `<div class="c"><h2>Transfer between accounts</h2><div class="r qf" style="margin-top:0"><select id="xf" style="${SEL}">${o(0)}</select><span>→</span><select id="xt" style="${SEL}">${o(1)}</select><input id="xa" type="number" step="0.01" placeholder="Amount" style="width:120px"><button class="b p" onclick="xfer()">Transfer</button></div>
  ${D.xfers.length?`<p class="mu" style="margin-bottom:0">Recent: ${D.xfers.slice(-5).reverse().map(x=>`${x.date} ${e(x.from)} → ${e(x.to)} ${m(x.amt)}`).join(' · ')}</p>`:''}</div>
- <div class="c"><h2>Where my money is · total ${m(t)} · est. interest ${m(sum(D.accts,a=>a.bal*(+a.rate||0)/1200))}/mo</h2><p class="mu" style="margin-top:0">Rename any account, edit balances, and tick “Locked” for money you don’t want counted as spendable (e.g. emergency funds).</p>
+ <div class="c"><h2>Where my money is · total ${m(t)} · est. interest ${m(sum(D.accts,a=>a.bal*(+a.rate||0)/1200))}/mo</h2><p class="mu" style="margin-top:0">Rename any account, edit balances (an edit is recorded in the history as a manual adjustment), and tick “Locked” for money you don’t want counted as spendable (e.g. emergency funds).</p>
  <div class="sc"><table><tr><th>Account</th><th>Balance</th><th>Rate % p.a.</th><th>Interest/mo</th><th>Note</th><th>Locked</th><th></th></tr>
  ${D.accts.map((a,i)=>`<tr><td>${inp(`accts.${i}.name`,a.name)}</td><td>${inp(`accts.${i}.bal`,a.bal,1)}</td><td>${inp(`accts.${i}.rate`,a.rate,1)}</td><td>${m(a.bal*(+a.rate||0)/1200)}</td><td>${inp(`accts.${i}.note`,a.note)}</td><td><input type="checkbox" data-p="accts.${i}.lock" ${a.lock?'checked':''}></td><td><button class="b x" onclick="act(()=>D.accts.splice(${i},1))">✕</button></td></tr>`).join('')}</table></div>
- <div class="r"><button class="b p" onclick="act(()=>D.accts.push({name:'New account',bal:0,rate:0,note:'',lock:false}))">+ Add account</button></div></div>`}
+ <div class="r"><button class="b p" onclick="act(()=>D.accts.push({name:'New account',bal:0,rate:0,note:'',lock:false}))">+ Add account</button></div></div>${histCard()}`}
 function xfer(){const f=+$('#xf').value,t=+$('#xt').value,a=+$('#xa').value,A=D.accts[f],B=D.accts[t];
  if(!A||!B||f===t||!(a>0)||A.bal<a){$('#xa').style.borderColor='var(--bad)';return}
- act(()=>{A.bal=Math.round((A.bal-a)*100)/100;B.bal=Math.round((B.bal+a)*100)/100;D.xfers.push({date:today(),from:A.name,to:B.name,amt:a})})}
+ act(()=>{adj(A,-a,'Transfer to '+B.name);adj(B,a,'Transfer from '+A.name);D.xfers.push({date:today(),from:A.name,to:B.name,amt:a})})}
 window.xfer=xfer;
 
 let sDay=today(),sMon=today().slice(0,7),sYr=today().slice(0,4),sMode='day';
